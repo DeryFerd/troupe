@@ -138,6 +138,10 @@ impl State {
                 self.agent_auth.response_rejection = false;
             }
         }
+        // The selector's sign-in stops spinning and its agent starts again.
+        if authenticate {
+            self.selector_sign_in_settled();
+        }
     }
 
     /// A durable session the model created or promoted is followed live, as the web transport
