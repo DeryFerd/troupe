@@ -36,6 +36,10 @@ impl State {
                 (WsRequestType::CreateSession, payload)
             }
             Effect::KillAgent { agent_id, .. } => (WsRequestType::KillAgent, json!({ "agentId": agent_id })),
+            Effect::RespondElicitation { agent_id, request_id, action } => (
+                WsRequestType::RespondElicitation,
+                json!({ "agentId": agent_id, "requestId": request_id, "action": action }),
+            ),
             Effect::Authenticate { agent_id, method_id, input, .. } => {
                 let mut payload = json!({ "agentId": agent_id, "methodId": method_id });
                 for (key, value) in input.as_ref().and_then(Value::as_object).into_iter().flatten() {
@@ -92,6 +96,13 @@ impl State {
 
     /// The host's answer to an agent, session or switch command.
     pub(crate) fn agent_command_settled(&mut self, effect: Effect, result: Result<Option<Value>, WsError>) {
+        let authenticate = matches!(effect, Effect::Authenticate { .. });
+        let account_sign_in = if let Effect::Authenticate { agent_id, .. } = &effect {
+            let outcome = result.as_ref().map(|_| ()).map_err(|e| e.message.clone());
+            self.accounts_agent_auth_settled(agent_id, outcome)
+        } else {
+            false
+        };
         match result {
             Ok(reply) => {
                 let reply = reply.unwrap_or(Value::Null);
@@ -99,8 +110,14 @@ impl State {
                 self.acp_step(Event::AgentCommandDone(effect, reply));
             }
             Err(e) => {
-                log::warn!("[chat] an agent command was refused: {}: {}", e.code, e.message);
+                if authenticate {
+                    log::warn!("[chat] an agent authenticate was refused: {}", e.code);
+                } else {
+                    log::warn!("[chat] an agent command was refused: {}: {}", e.code, e.message);
+                }
+                self.accounts_ui.auth_rejection = account_sign_in;
                 self.acp_step(Event::AgentCommandFailed(effect, e.message, Some(e.code)));
+                self.accounts_ui.auth_rejection = false;
             }
         }
     }
