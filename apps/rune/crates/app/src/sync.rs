@@ -366,9 +366,15 @@ impl State {
         };
         let outputs = host.drain(now);
         let fetched = host.fetched();
-        let changed = !outputs.is_empty() || !fetched.is_empty();
+        let streamed = host.streamed();
+        let changed = !outputs.is_empty() || !fetched.is_empty() || !streamed.is_empty();
         for output in outputs {
             self.apply(output);
+        }
+        for (tag, frame) in streamed {
+            if let crate::host::Fetch::Worktree(tag) = tag {
+                self.worktree_frame(&tag, &frame);
+            }
         }
         for (tag, result) in fetched {
             match tag {
@@ -392,6 +398,7 @@ impl State {
                 crate::host::Fetch::Catalog(tag) => self.catalog_fetched(tag, result),
                 crate::host::Fetch::Automation(tag) => self.automation_replied(tag, result),
                 crate::host::Fetch::Canvas(tag) => self.canvas_fetched(tag, result),
+                crate::host::Fetch::Worktree(tag) => self.worktree_replied(tag, result),
                 crate::host::Fetch::Browse { session, path } => self.folder_picker_listed(session, &path, result),
                 crate::host::Fetch::FolderEmpty(path) => self.folder_emptiness(path, result),
                 crate::host::Fetch::NewProject(run) => self.new_project_answered(run, result),
