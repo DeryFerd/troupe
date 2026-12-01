@@ -378,6 +378,13 @@ impl State {
                     let timer = Effect::StartOneShotTimer { delay_ms, oneshot, cleanup };
                     self.chat.oneshot_timers.push((self.now + delay_ms / 1000.0, timer));
                 }
+                // A terminal assist's answer goes to its card, never to the composer.
+                Effect::ActionResolved { request, value } if crate::term_menu::is_assist_request(request) => {
+                    self.terminal_assist_settled(request, Ok(value));
+                }
+                Effect::ActionRejected { message, request: Some(request) } if crate::term_menu::is_assist_request(request) => {
+                    self.terminal_assist_settled(request, Err(message));
+                }
                 // A limit switch's notice warns on its own ("The chat moved to the new account").
                 Effect::ActionRejected { .. } if self.composer.limits.notice_send.is_some() => {
                     if let Some(notice) = self.composer.limits.notice_send.as_mut() {

@@ -87,6 +87,7 @@ mod first_run_view;
 #[cfg(test)]
 mod first_run_tests;
 mod phone_files;
+mod phone_terminals;
 #[cfg(test)]
 mod explorer_host_tests;
 #[cfg(test)]
@@ -183,6 +184,7 @@ mod sync;
 mod term_host;
 mod term_input;
 mod term_keys;
+mod term_close;
 mod term_menu;
 mod term_select;
 mod terminal;
@@ -480,6 +482,8 @@ impl State {
         self.projects_step(projects::Event::SelectProject(id.to_owned()));
         // A project leaves the quick chat view (`leaveQuickChatView`).
         self.leave_quick_view("select-project");
+        // Directly, without `forget`: keep an open terminal rename as the drawer does on blur.
+        self.drawer_end_rename(true);
         self.overlays.close(DRAWER);
         self.route = Route::Workspace;
     }
@@ -568,6 +572,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= state.pump(now);
     changed |= state.worktree_autoname();
     changed |= state.pump_viewers();
+    state.sync_terminal_close_setting();
     changed |= state.pump_terminals(now);
     changed |= state.blink_flipped();
     state.sync_chats();
