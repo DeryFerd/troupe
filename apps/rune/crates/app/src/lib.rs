@@ -201,6 +201,7 @@ use ui::workspace::{Uuids, Workspace};
 pub use host::Host;
 pub use model::notify as notifications;
 pub use notify::{Notifier, set_notifier};
+pub use explorer_host::{Openers as ExplorerOpeners, set_openers as set_explorer_openers};
 pub use view::view;
 
 /// What the window shows.
@@ -563,7 +564,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     state.editors.now = editor_host::epoch_ms();
     state.sync_drafts(now);
     state.sync_editors();
-    state.sync_explorer();
+    let next_explorer = state.sync_explorer();
     let next_git = state.git_tick();
     changed |= state.github_reap_owner();
     let next_github = state.github_tick();
@@ -598,6 +599,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
         state.next_find_refresh(),
         state.next_draft_sync(),
         next_git,
+        next_explorer,
         next_github,
         next_mcp,
         next_first_run,
