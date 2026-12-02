@@ -588,6 +588,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     // Before `sync_new_chat`, so the launcher New chat opened gets its focus this poll.
     changed |= state.run_workspace_requests();
     state.sync_new_chat(tx);
+    state.launcher_warm();
     state.link_previews_tick();
     state.project_icons_tick();
     state.read_agents();
