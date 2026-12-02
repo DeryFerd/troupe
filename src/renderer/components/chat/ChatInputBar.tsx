@@ -24,8 +24,13 @@ import { registerSessionTempFiles } from '@/lib/attachment-temp-cleanup'
 import type { TermulToolId } from '@/lib/composer/termul-tools'
 import { isComposerOpensOnFocusEnabled } from '@/lib/composer-fold-flag'
 import { cn } from '@/lib/utils'
-import type { AcpSession, PendingPermission, QueuedPrompt } from '@/stores/acp-store'
-import { useAcpMessages, useSessionUsage } from '@/stores/acp-store'
+import {
+  type AcpSession,
+  type PendingPermission,
+  type QueuedPrompt,
+  useAcpMessages,
+  useSessionUsage
+} from '@/stores/acp-store'
 import type { OptionValues } from '@/stores/acp-store/composer-options'
 import { useAntigravityRestartingStore } from '@/stores/antigravity-account-restart'
 import { useCodexRestartingStore } from '@/stores/codex-account-restart'
@@ -70,6 +75,7 @@ import {
   type SelectionContextInsertRequest,
   useSelectionContextInsertRequest
 } from './composer/insert-selection-context'
+import { useNoteMentionInsert } from './composer/NotePillNode'
 import { useChatConnectors } from './composer/use-chat-connectors'
 import { COMPOSER_FOLD_MAX_HEIGHT, useComposerFold } from './composer/use-composer-fold'
 import { useMorphLanded } from './composer/use-morph-landed'
@@ -555,6 +561,9 @@ export function ChatInputBar({
     [value, setValue, updateMentionsStable, scheduleRestoreCaret, onRemoveQueued]
   )
   useSelectionContextInsertRequest(editorRef, selectionContextInsert, disabled)
+  // A note mention waits while the editor is locked by a send and until the
+  // stored draft is applied (a mention inserted before then is overwritten).
+  useNoteMentionInsert(editorRef, session.id, disabled || sending || !draftHydrated)
 
   useScrollEditorOnOsk(editorRef, isMobileShell)
 
