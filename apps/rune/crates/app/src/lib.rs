@@ -161,6 +161,9 @@ mod new_project_tests;
 mod rail;
 mod rail_actions;
 mod rail_forms;
+mod rail_live;
+mod rail_read;
+mod rail_live_view;
 mod rail_menus;
 mod mcp_catalog;
 mod mcp_card;
@@ -686,8 +689,14 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     state.pump_editor_images();
     let next_html_preview = state.pump_html_previews(now);
     let next_terminal_layout = state.terminal_layout_tick();
+    let (live_changed, next_live) = state.rail_live_tick(now);
+    state.rail_read_marker();
+    let next_read = state.rail_read_tick(now);
+    changed |= live_changed;
     let waits = [
         next_terminal_layout,
+        next_live,
+        next_read,
         next_html_preview,
         state.toasts.next_expiry(),
         next_retry,

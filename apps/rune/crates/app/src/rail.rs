@@ -76,6 +76,10 @@ pub struct RailUi {
     pub shown_all: std::collections::BTreeSet<String>,
     /// The project logos asked for this session (`project_icons`).
     pub icon_attempts: crate::project_icons::Attempts,
+    /// Live work: the host's chat activity and recent terminal output (`rail_live`).
+    pub live: crate::rail_live::Live,
+    /// The read markers this client sent (`chat-read-sync.ts`).
+    pub read: crate::rail_read::ReadMarks,
 }
 
 impl State {
