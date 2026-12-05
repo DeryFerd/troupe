@@ -616,6 +616,7 @@ fn setup(state: &mut State, wake: Waker) {
             state.first_run_start(config, wake);
             return;
         }
+        state.remember_launch_config(&config);
         state.terms.host = Some(term_host::TermHost::connect(config.clone(), wake.clone()));
         state.connect(Host::connect(config, wake));
     }
