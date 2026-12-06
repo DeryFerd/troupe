@@ -20,7 +20,8 @@ impl Error {
 }
 pub fn now() -> u64 { std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap_or_default().as_millis() as u64 }
 pub fn transcript(host: &str, carrier: &str, nonce: &str, secret: &str, key: &str) -> String {
-    format!("troupe-auth-v2\n{host}\n{carrier}\n{nonce}\n{}\n{}", B64.encode(Sha256::digest(secret.as_bytes())), B64.encode(Sha256::digest(key.as_bytes())))
+    let version = if carrier == "http" { "troupe-http-auth-v1" } else { "troupe-auth-v2" };
+    format!("{version}\n{host}\n{carrier}\n{nonce}\n{}\n{}", B64.encode(Sha256::digest(secret.as_bytes())), B64.encode(Sha256::digest(key.as_bytes())))
 }
 pub struct Challenge { host: HostIdentity, auth: std::sync::Arc<RemoteAuth>, carrier: String, nonce: String, expires: u64, consumed: bool }
 impl Challenge {
@@ -30,6 +31,12 @@ impl Challenge {
         let mut bytes = [0; 32];
         getrandom::getrandom(&mut bytes).map_err(|_| Error::Unavailable)?;
         Ok(Self { host, auth, carrier: carrier.into(), nonce: B64.encode(bytes), expires: now() + 30_000, consumed: false })
+    }
+    pub(crate) fn http(dir: PathBuf, nonce: String, expires: u64) -> Result<Self, Error> {
+        let mut challenge = Self::new(dir, "http")?;
+        challenge.nonce = nonce;
+        challenge.expires = expires;
+        Ok(challenge)
     }
     pub fn payload(&self) -> Value { json!({"version":2,"hostId":self.host.id,"publicSpki":self.host.public_spki,"nonce":self.nonce,"expiresAt":self.expires,"carrier":self.carrier}) }
     pub fn remote_auth(&self) -> std::sync::Arc<RemoteAuth> {
