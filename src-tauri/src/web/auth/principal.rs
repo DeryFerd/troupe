@@ -1,8 +1,8 @@
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock, Weak};
 
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 use serde_json::Value;
 
 use super::identity::HostIdentity;
@@ -67,9 +67,11 @@ pub enum LiveDeviceState {
 /// shared handle. Mutations go through this service so a revoke or approval
 /// is visible to every live socket as soon as it is committed.
 pub struct RemoteAuth {
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     host: HostIdentity,
-    registry: RwLock<DeviceRegistry>,
+    pub(crate) registry: RwLock<DeviceRegistry>,
+    pub(crate) pairing: Mutex<super::pairing::PairingStore>,
+    pub(crate) trust_sockets: Mutex<Vec<super::pairing::TrustSocket>>,
 }
 
 impl RemoteAuth {
@@ -81,6 +83,8 @@ impl RemoteAuth {
             dir,
             host,
             registry: RwLock::new(registry),
+            pairing: Mutex::new(super::pairing::PairingStore::new()),
+            trust_sockets: Mutex::new(Vec::new()),
         }))
     }
 
@@ -92,11 +96,23 @@ impl RemoteAuth {
         let cache = REGISTRIES.get_or_init(|| RwLock::new(HashMap::new()));
         let mut cache = cache.write();
         if let Some(service) = cache.get(&key).and_then(Weak::upgrade) {
+            service.activate_host_local_sockets();
             return Ok(service);
         }
         let service = Self::open(dir)?;
+        service.activate_host_local_sockets();
         cache.insert(key, Arc::downgrade(&service));
         Ok(service)
+    }
+
+    /// The already-open shared service for `dir`, if remote access has been
+    /// activated. Unlike [`Self::shared`], this never creates identity files.
+    #[must_use]
+    pub fn shared_open(dir: &Path) -> Option<Arc<Self>> {
+        let key = std::path::absolute(dir).unwrap_or_else(|_| dir.to_path_buf());
+        REGISTRIES
+            .get()
+            .and_then(|cache| cache.read().get(&key).and_then(Weak::upgrade))
     }
 
     pub fn host(&self) -> &HostIdentity {

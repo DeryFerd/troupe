@@ -170,6 +170,16 @@ impl From<String> for RemoteStartError {
     }
 }
 
+#[async_trait::async_trait]
+impl crate::web::sink::PairingRouteProvider for Listeners {
+    async fn pairing_route(&self) -> Option<String> {
+        let status = self.status().await;
+        status
+            .tunnel
+            .or_else(|| status.lan.and_then(|lan| lan.urls.into_iter().next()))
+    }
+}
+
 impl Listeners {
     #[must_use]
     pub fn new(parts: ListenerParts) -> Self {
@@ -225,7 +235,7 @@ impl Listeners {
         self.external_tunnel.lock().unwrap().clone()
     }
 
-    fn set_external_url(&self, url: Option<String>) {
+    pub(crate) fn set_external_url(&self, url: Option<String>) {
         *self.external_tunnel.lock().unwrap() = url;
     }
 
@@ -283,6 +293,8 @@ impl Listeners {
             false,
             Some(Arc::clone(&auth)),
             None,
+            Some(parts.state_dir.clone()),
+            Arc::new(std::sync::atomic::AtomicBool::new(false)),
         )
         .await
         .map_err(|error| LanBindError::from_serve_error(port, error))?;
