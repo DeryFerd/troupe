@@ -43,6 +43,10 @@ mod message_actions_tests;
 #[cfg(test)]
 mod notice_tests;
 #[cfg(test)]
+mod plan_motion_tests;
+#[cfg(test)]
+mod plan_tests;
+#[cfg(test)]
 mod scroll_tests;
 #[cfg(test)]
 mod timeline_tests;
@@ -93,6 +97,8 @@ pub struct Reader {
     /// Per session, the plan bar the reader folded or opened, and whether the plan was
     /// finished then.
     plan_folds: BTreeMap<String, (bool, bool)>,
+    /// Per session, the keys of the last plan shown (`previousList`): a list sharing none is new.
+    plan_keys: BTreeMap<String, Vec<String>>,
     /// Plan entries showing their detail.
     plan_entries: BTreeSet<(String, usize)>,
     /// Per session, the error the reader dismissed (`dismissedError`).
