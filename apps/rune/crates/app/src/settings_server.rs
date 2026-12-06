@@ -34,6 +34,10 @@ pub enum AboutFetch {
     ServerConfig,
     Apply,
     CopyLog,
+    TunnelHealth,
+    TunnelStatus,
+    TunnelShare,
+    TunnelSave,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -47,12 +51,13 @@ pub enum Load {
 
 #[derive(Default)]
 pub struct AboutUi {
+    pub tunnel: crate::settings_tunnel::TunnelUi,
     pub load: Load,
     /// The server's answers as loaded (the QR reads these, not the form's edits).
     pub config: Option<Answers>,
     pub share: Option<Share>,
     /// The LAN address `/server/config` detected, kept so a policy retry can build the link.
-    lan_host: Option<String>,
+    pub lan_host: Option<String>,
     pub allow_writes: bool,
     pub qr: Option<rune::Pixels>,
     pub copying_log: bool,
@@ -90,7 +95,7 @@ fn page_location() -> (String, String) {
 }
 
 impl State {
-    fn about_send(&mut self, tag: AboutFetch, request: HttpRequest) {
+    pub(crate) fn about_send(&mut self, tag: AboutFetch, request: HttpRequest) {
         #[cfg(test)]
         self.about.sent.push((tag.clone(), request.clone()));
         if let Some(host) = &mut self.host {
@@ -100,6 +105,7 @@ impl State {
 
     /// About opened: the web client reads the server's answers each time, as the page mounts.
     pub(crate) fn about_opened(&mut self) {
+        self.load_tunnel();
         // A save in flight keeps its form: a reload would reset the guard against a second save.
         let w = &self.first_run.wizard;
         if !crate::settings_about::is_web(self) || w.applied.is_some() || w.submitting || matches!(self.about.load, Load::Loading) {
@@ -116,6 +122,7 @@ impl State {
 
     pub(crate) fn about_fetched(&mut self, tag: AboutFetch, result: Result<Value, HttpError>) {
         match tag {
+            AboutFetch::TunnelHealth | AboutFetch::TunnelStatus | AboutFetch::TunnelShare | AboutFetch::TunnelSave => self.tunnel_fetched(tag, result),
             AboutFetch::ServerConfig => self.server_config_loaded(result),
             AboutFetch::Apply => {
                 self.apply_replied(result);
@@ -163,6 +170,7 @@ impl State {
     /// Builds the share link when the confirmed policy allows remote access. This client's own
     /// write admission only decides what the link's warning says, never whether the link exists.
     pub(crate) fn refresh_connect_link(&mut self) {
+        if self.about.tunnel.stable_share.is_some() && self.remote_controls_allowed() { return; }
         self.about.clear_connect_link();
         let Some(config) = self.about.config.clone() else { return };
         let (origin, hostname) = page_location();
@@ -233,6 +241,7 @@ impl State {
 
     /// Puts a read log on the clipboard.
     pub(crate) fn about_tick(&mut self, tx: &mut Tx) {
+        self.tunnel_tick(|due| tx.wake_at(due));
         if let Some(log) = self.about.copy_text.take() {
             tx.copy(log);
             self.toasts.push(self.now, ToastKind::Success, "Log contents copied", None);
@@ -249,7 +258,7 @@ fn glyph(name: &str) -> &'static rune::Icon {
 }
 
 /// `ServerQrPanel`: the QR, the address, the token warning and Copy link; or why there is none.
-fn qr_panel(s: &State, t: &'static Tokens, phone: bool) -> El {
+pub(crate) fn qr_panel(s: &State, t: &'static Tokens, phone: bool) -> El {
     let c = &t.colors;
     if !s.remote_controls_allowed() {
         let message = if s.first_run.remote_policy.is_some() { s.remote_policy_message() } else { "Turned off by your administrator" };
@@ -491,7 +500,7 @@ fn form(s: &State, t: &'static Tokens, phone: bool, layer: &mut Vec<El>) -> Opti
 /// The web client's Connect another device and Server groups.
 pub(crate) fn groups(s: &State, t: &'static Tokens, phone: bool, layer: &mut Vec<El>) -> Vec<El> {
     let c = &t.colors;
-    let mut out = Vec::new();
+    let mut out = vec![crate::settings_tunnel::view(s, t, phone, layer)];
     if s.about.config.is_some() {
         let panel = col().key("server-qr").w_full().px(16.0).py(12.0).child(qr_panel(s, t, phone));
         out.push(described(
