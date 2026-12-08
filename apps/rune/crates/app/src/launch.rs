@@ -27,7 +27,7 @@ pub(crate) const STARTING: &str = "Starting the chat…";
 /// The launcher's placeholder while another launcher's chat starts: one launch runs at a time.
 pub(crate) const STARTING_ELSEWHERE: &str = "Another chat is starting…";
 /// What a Send says while a launch runs.
-const STILL_STARTING: &str = "A chat is still starting";
+pub(crate) const STILL_STARTING: &str = "A chat is still starting";
 
 /// A new chat's first prompt, held until the launcher's model and option picks are applied
 /// (`AgentLauncher` awaits `applyPendingLauncherOptions` before it sends).
@@ -57,6 +57,9 @@ pub struct Launch {
     pub worktree: Option<LaunchWorktree>,
     /// A GitHub hand-off's own part (`runGithubHandoff`); None for the launcher's Send.
     pub handoff: Option<Box<crate::github_handoff::HandoffLaunch>>,
+    /// The empty chat this launch starts again in its picked place (`sendFromChatStart`): the
+    /// new chat takes its tab once it opens.
+    pub replaces: Option<String>,
 }
 
 /// A launch's worktree, sent as `worktreePath` and `worktreeBranch` (`PrepareLaunchWorktreeResult`).
@@ -166,7 +169,7 @@ impl State {
         } else {
             json!({ "config": config, "projectId": project_id })
         };
-        let launch = Launch { project_id: project_id.clone(), config_id, cwd, send, pane, spawn, worktree_progress: None, worktree, handoff: None };
+        let launch = Launch { project_id: project_id.clone(), config_id, cwd, send, pane, spawn, worktree_progress: None, worktree, handoff: None, replaces: None };
         self.composer.launch_chats = chats;
         // The project folder's warm session becomes the chat, as `AgentLauncher` claims it
         // before `launchChat`: starting another agent would leave the warm one idle.
@@ -390,6 +393,17 @@ impl State {
         if let Some(handoff) = launch.handoff.clone() {
             return self.handoff_opened(session_id, launch, *handoff);
         }
+        if let Some(old) = launch.replaces.clone() {
+            // An empty chat started again in its picked place: the new chat takes its tab.
+            self.composer.namespaces.insert(session_id.clone(), format!("config:{}", launch.config_id));
+            self.composer.launched.insert(session_id.clone(), crate::composer::Launched { project_id: launch.project_id.clone(), cwd: launch.cwd.clone() });
+            if self.workspace.project() != Some(launch.project_id.as_str()) {
+                // The old chat's tab is in its project's tree: bring that tree on screen first.
+                self.select_project(&launch.project_id);
+            }
+            self.chat_start_replaced(&old, &session_id);
+            return self.send_launch(session_id, launch.send);
+        }
         // The model and options the launcher's selector picked (`applyPendingLauncherOptions`).
         if let Some(picks) = self.take_launcher_picks(&launch.project_id, &launch.config_id) {
             match serde_json::from_value(picks) {
@@ -489,6 +503,25 @@ impl State {
     /// The launch's send again, after the launcher's images were linked by path: None where
     /// nothing changed (the web), Err when a temp file could not be written.
     fn relink_launch_images(&mut self, launch: &Launch) -> Result<Option<Send>, ()> {
+        // An empty chat starting again relinks its own draft's images, never the launcher's. Its
+        // send stays the one captured at Send (notes, skills and mentioned chats as they were):
+        // only each image block becomes its link.
+        if let Some(old) = &launch.replaces {
+            let host = Host::Chat(old.clone());
+            let blocks = |s: &Self| s.draft(&host).map(|d| d.attachments.iter().map(ui::composer::Attachment::block).collect::<Vec<_>>()).unwrap_or_default();
+            let before = blocks(self);
+            if !self.link_launcher_images(&host)? {
+                return Ok(None);
+            }
+            let after = blocks(self);
+            let swap = |list: &[Value]| -> Vec<Value> {
+                list.iter().map(|b| before.iter().position(|x| x == b).and_then(|i| after.get(i)).unwrap_or(b).clone()).collect()
+            };
+            return Ok(match &launch.send {
+                Send::Blocks { wire, display } => Some(Send::Blocks { wire: swap(wire), display: display.as_deref().map(swap) }),
+                Send::Text { .. } => None,
+            });
+        }
         let host = Host::Launcher(launch.project_id.clone());
         if !self.link_launcher_images(&host)? {
             return Ok(None);

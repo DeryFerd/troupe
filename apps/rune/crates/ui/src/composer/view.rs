@@ -164,6 +164,9 @@ pub struct AgentChoice {
 pub struct Spec<'a> {
     /// Keys the composer's parts (`{key}-tray`, `{key}-field`, `{key}-send`).
     pub key: String,
+    /// A chat's composer (not a launcher's): on the phone Return adds a line, whatever foot it
+    /// shows (an empty chat shows the launcher's strip).
+    pub chat: bool,
     pub edit: &'a TextEdit,
     pub place: Place,
     pub fold: Fold,
@@ -297,7 +300,7 @@ fn field<S: 'static>(t: &'static Tokens, spec: &Spec, hooks: &Hooks<S>) -> El {
 /// Return adds a new line, as a soft keyboard has no Shift+Return; only Send sends there.
 fn field_keys<S: 'static>(spec: &Spec, hooks: &Hooks<S>) -> OnKey<S> {
     let recall = spec.place != Place::Phone && !spec.disabled;
-    let phone_chat = spec.place == Place::Phone && matches!(spec.foot, Foot::Chat { .. });
+    let phone_chat = spec.place == Place::Phone && spec.chat;
     let (history, key, edit, change) = (hooks.history.clone(), hooks.key.clone(), hooks.edit.clone(), hooks.changed.clone());
     Rc::new(move |s: &mut S, k: &KeyEvent, tx: &mut Tx| {
         if recall && history(s, k, tx) {
@@ -722,7 +725,7 @@ pub fn composer<S: 'static>(t: &'static Tokens, mut spec: Spec, hooks: &Hooks<S>
         let open = hooks.open.clone();
         input_row.on_press_tx(move |s: &mut S, tx| open(s, tx))
     };
-    let ring = spec.usage.filter(|u| u.shown()).map(|u| super::controls::context_ring(t, &spec.key, &u, &hooks.control, layer));
+    let ring = spec.usage.as_ref().filter(|u| u.shown()).map(|u| super::controls::context_ring(t, &spec.key, u, &hooks.control, layer));
     // The ring sits on the field's first line; opens on focus (and the phone) put it by Send.
     let (input_row, end_ring) = match ring {
         Some(ring) if spec.place != Place::Phone && spec.fold == Fold::Off => (input_row.child(ring.mr(-8.0).my(-3.0)), None),

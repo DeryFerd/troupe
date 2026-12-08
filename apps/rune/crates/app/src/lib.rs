@@ -82,7 +82,16 @@ mod chat_restore;
 mod chat_restore_tests;
 #[cfg(test)]
 mod chat_lifecycle_tests;
+mod chat_start;
+mod chat_start_pick;
+#[cfg(test)]
+mod chat_start_pick_tests;
+#[cfg(test)]
+mod chat_start_tests;
 mod chat_view;
+mod subagent_panel_view;
+#[cfg(test)]
+mod subagent_panel_tests;
 mod composer_canvas;
 #[cfg(test)]
 mod composer_canvas_tests;
@@ -736,6 +745,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= mention_search_changed;
     state.custom_agent_icon_tick();
     state.subagents_tick();
+    state.sync_subagent_sheet();
     state.approval_guard_tick(tx.window_visible());
     state.agent_auth_tick(tx);
     changed |= state.chat_tick(tx);

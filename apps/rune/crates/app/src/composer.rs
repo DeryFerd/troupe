@@ -181,6 +181,9 @@ pub struct ComposerUi {
     pub namespaces: BTreeMap<String, String>,
     /// The project and folder of each chat the launcher started, until the chat list names it.
     pub launched: BTreeMap<String, Launched>,
+    /// Empty chats started again elsewhere: the old session to its replacement, so a late
+    /// file read or pick for the old composer lands in the new one.
+    pub replaced: BTreeMap<String, String>,
     /// A new chat's first prompt held until the launcher's picks are applied, by request.
     pub(crate) launch_holds: BTreeMap<u64, crate::launch::LaunchHold>,
     /// The last request id a launch hold took.
@@ -276,6 +279,11 @@ impl State {
                 .filter(|b| !b.is_empty())
         });
         match host {
+            // An empty chat's start screen holds the launcher's strip (`ChatStartContextRow`).
+            Host::Chat(id) if crate::chat_start::on_start_screen(self, id) => match self.start_workspace(id, branch.as_deref()) {
+                Some(workspace) => ui::composer::view::Foot::Launcher { branch, workspace: Some(workspace) },
+                None => ui::composer::view::Foot::Chat { branch },
+            },
             Host::Chat(_) => ui::composer::view::Foot::Chat { branch },
             Host::Launcher(id) if id == crate::new_chat::QUICK => ui::composer::view::Foot::Quick,
             Host::Launcher(id) => {
@@ -676,6 +684,55 @@ impl State {
         self.composer.skills.get(&root).into_iter().flatten().map(|s| (s.name.clone(), s.path.clone())).collect()
     }
 
+    /// A chat draft's send as `ChatInputBar.submit` builds it: pruned note pills, skills,
+    /// mentioned chats' `chats`, the attachments, and each live note's body block.
+    pub(crate) fn compose_chat_send(&self, session: &str, chats: Option<&ui::composer::ChatContexts>) -> Result<Option<Send>, String> {
+        let host = Host::Chat(session.to_owned());
+        let Some(draft) = self.draft(&host) else { return Ok(None) };
+        let mut doc = field::doc_of(&draft.edit);
+        let notes = self.notes_of(session).to_vec();
+        // `pruneNoteTokens`: a pill whose note was deleted never reaches the wire or bubble.
+        doc.parts.retain(|part| match part {
+            ui::composer::doc::Part::Pill(Pill::Note { note_id, .. }) => notes.iter().any(|note| note.id == *note_id),
+            _ => true,
+        });
+        let note_blocks = ui::composer::send::resolve_note_contexts(&doc.display_text(), &notes);
+        let skills = self.skill_paths(&host);
+        let Some(send) = ui::composer::compose(&doc, &skills, chats, &draft.attachments).map_err(|e| e.to_string())? else {
+            return Ok(None);
+        };
+        Ok(Some(if note_blocks.is_empty() {
+            send
+        } else {
+            // `resolveNoteContexts`: the inline `(note: … [troupe-note:id])` stays in the wire
+            // text, while each live note's current body rides in its own text block.
+            match send {
+                Send::Blocks { mut wire, display } => {
+                    // An attachment send without other pills keeps no display; the bubble
+                    // must still show the pill, not the wire label and envelope.
+                    let display = display.or_else(|| {
+                        let display_text = doc.display_text();
+                        let lead = (!display_text.trim().is_empty()).then(|| serde_json::json!({ "type": "text", "text": display_text }));
+                        Some(lead.into_iter().chain(wire.iter().filter(|b| b["type"] != "text").cloned()).collect())
+                    });
+                    wire.extend(note_blocks.clone());
+                    Send::Blocks { wire, display }
+                }
+                Send::Text { text } => {
+                    let mut wire = Vec::new();
+                    if !text.trim().is_empty() {
+                        wire.push(serde_json::json!({ "type": "text", "text": text }));
+                    }
+                    wire.extend(note_blocks.clone());
+                    let display_text = doc.display_text();
+                    let display = (!display_text.trim().is_empty())
+                        .then(|| vec![serde_json::json!({ "type": "text", "text": display_text })]);
+                    Send::Blocks { wire, display }
+                }
+            }
+        }))
+    }
+
     /// Send a chat's draft through the model (`ChatInputBar.submit`).
     pub fn composer_send(&mut self, host: &Host) {
         self.note_explicit_send(host);
@@ -706,53 +763,18 @@ impl State {
             MentionContexts::Waiting => return,
         };
         let Some(chats) = self.with_canvas_contexts(host, &token_text, chats) else { return };
-        let Some(draft) = self.draft(host) else { return };
-        let mut doc = field::doc_of(&draft.edit);
-        let notes = self.notes_of(session).to_vec();
-        // `pruneNoteTokens`: a pill whose note was deleted never reaches the wire or bubble.
-        doc.parts.retain(|part| match part {
-            ui::composer::doc::Part::Pill(Pill::Note { note_id, .. }) => notes.iter().any(|note| note.id == *note_id),
-            _ => true,
-        });
-        let note_blocks = ui::composer::send::resolve_note_contexts(&doc.display_text(), &notes);
-        let skills = self.skill_paths(host);
-        let send = match ui::composer::compose(&doc, &skills, chats.as_ref(), &draft.attachments) {
+        let send = match self.compose_chat_send(session, chats.as_ref()) {
             Ok(Some(send)) => send,
             Ok(None) => return,
             Err(e) => {
-                self.toast_error(&e.to_string(), "");
+                self.toast_error(&e, "");
                 return;
             }
         };
-        let send = if note_blocks.is_empty() {
-            send
-        } else {
-            // `resolveNoteContexts`: the inline `(note: … [troupe-note:id])` stays in the wire
-            // text, while each live note's current body rides in its own text block.
-            match send {
-                Send::Blocks { mut wire, display } => {
-                    // An attachment send without other pills keeps no display; the bubble
-                    // must still show the pill, not the wire label and envelope.
-                    let display = display.or_else(|| {
-                        let display_text = doc.display_text();
-                        let lead = (!display_text.trim().is_empty()).then(|| serde_json::json!({ "type": "text", "text": display_text }));
-                        Some(lead.into_iter().chain(wire.iter().filter(|b| b["type"] != "text").cloned()).collect())
-                    });
-                    wire.extend(note_blocks.clone());
-                    Send::Blocks { wire, display }
-                }
-                Send::Text { text } => {
-                    let mut wire = Vec::new();
-                    if !text.trim().is_empty() {
-                        wire.push(serde_json::json!({ "type": "text", "text": text }));
-                    }
-                    wire.extend(note_blocks.clone());
-                    let display_text = doc.display_text();
-                    let display = (!display_text.trim().is_empty())
-                        .then(|| vec![serde_json::json!({ "type": "text", "text": display_text })]);
-                    Send::Blocks { wire, display }
-                }
-            }
+        // An empty chat's first send applies its working-copy pick (`sendFromChatStart`).
+        let send = match self.send_from_chat_start(session, send) {
+            crate::chat_start_pick::StartSend::Normal(send) => send,
+            crate::chat_start_pick::StartSend::Restarted | crate::chat_start_pick::StartSend::Blocked => return,
         };
         log::info!("[composer] send to {session}: {}", send_kind(&send));
         let event = match send {
