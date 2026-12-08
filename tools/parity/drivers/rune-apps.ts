@@ -103,6 +103,7 @@ export const RUNE_SHELL_SURFACES: ReadonlySet<string> = new Set([
   'composer.slash',
   'composer.history',
   'composer.add-menu',
+  'composer.connectors',
   'git.changes',
   'git.diff',
   'git.branch-menu',
