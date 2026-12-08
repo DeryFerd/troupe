@@ -54,7 +54,9 @@ mod automation_fields;
 mod automation_inspector;
 mod automation_policy;
 mod automation_schedule;
+mod automation_output_schema;
 mod automation_step_fields;
+mod automation_templates;
 mod automation_run_inspector;
 mod automation_run_view;
 mod automation_secrets;
@@ -835,6 +837,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     let next_automation = state.automations_tick(now);
     let next_suggestion = state.suggestions_tick(now);
     changed |= state.chat_route_tick();
+    changed |= state.seed_open_mcp_schema();
     let next_preview = state.automation_editor_tick(now);
     let next_runs_preview = state.schedule_preview_tick(now);
     changed |= state.terminal_sheet_tick();
