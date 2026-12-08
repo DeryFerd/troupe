@@ -100,6 +100,7 @@ export const RUNE_SHELL_SURFACES: ReadonlySet<string> = new Set([
   'chat.table-download',
   'composer.mention',
   'composer.slash',
+  'composer.history',
   'composer.add-menu',
   'git.changes',
   'git.diff',
