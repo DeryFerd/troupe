@@ -83,6 +83,9 @@ mod chat_restore_tests;
 #[cfg(test)]
 mod chat_lifecycle_tests;
 mod chat_view;
+mod composer_canvas;
+#[cfg(test)]
+mod composer_canvas_tests;
 mod chat_status_rail;
 mod chat_strips;
 #[cfg(test)]
@@ -754,6 +757,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= consent_armed;
     state.editors.now = editor_host::epoch_ms();
     state.sync_drafts(now);
+    state.drop_unshown_launcher_reads();
     let next_saved_draft = state.composer_drafts_tick();
     state.sync_editors();
     let next_explorer = state.sync_explorer();
