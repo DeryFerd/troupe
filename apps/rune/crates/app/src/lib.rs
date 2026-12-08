@@ -144,8 +144,10 @@ mod first_run;
 mod first_run_view;
 #[cfg(test)]
 mod first_run_tests;
+mod phone_editors;
 mod phone_files;
 mod phone_recents;
+mod phone_terminal_sheet;
 mod phone_terminals;
 #[cfg(test)]
 mod explorer_host_tests;
@@ -796,6 +798,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     let next_suggestion = state.suggestions_tick(now);
     changed |= state.chat_route_tick();
     let next_preview = state.automation_editor_tick(now);
+    changed |= state.terminal_sheet_tick();
     let (canvas_changed, next_canvas) = state.pump_canvases(tx);
     changed |= canvas_changed;
     changed |= state.pump_browsers(tx);
