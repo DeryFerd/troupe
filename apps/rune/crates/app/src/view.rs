@@ -125,6 +125,8 @@ fn screen(s: &State, t: &'static Tokens, cx: &mut Cx<State>, caption: Caption, l
         // A sign-in from the agents step can ask for a browser or device-code step; like
         // React's `BrowserAuthDialogHost`, it draws above the accounts dialogs.
         crate::agent_auth::dialog(s, t, layer);
+        // The setup fields (token, port, folders) have the text field menu too.
+        ui::overlay::text_menu::build::<State>(t, layer);
         // `ComuConsentCardHost` mounts outside the router, so a consent stays answerable here.
         // No chat draws on this screen: every pending card goes to the corner.
         crate::consent_host::corner(s, t, phone, window, true, layer);
@@ -143,6 +145,8 @@ fn screen(s: &State, t: &'static Tokens, cx: &mut Cx<State>, caption: Caption, l
         crate::composer_attach::layer(s, t, window, layer);
         crate::agent_auth::dialog(s, t, layer);
         crate::link_open::menu(s, t, layer);
+        // The thread's composer and other fields have the text field menu too.
+        ui::overlay::text_menu::build::<State>(t, layer);
         toaster(s, t, layer);
         return root.child(banded(screen, caption));
     }
@@ -194,6 +198,9 @@ fn screen(s: &State, t: &'static Tokens, cx: &mut Cx<State>, caption: Caption, l
     crate::link_open::menu(s, t, layer);
     s.browser_layer(t, layer);
     ui::canvas::view::unmount_confirms(s, |s: &State| &s.canvases, |s: &mut State| &mut s.canvases, t, layer);
+    // After every dialog (the browser's file chooser included), so a right-clicked field's
+    // menu draws above the dialog it sits in.
+    ui::overlay::text_menu::build::<State>(t, layer);
     // An overlay on the layer covers the workspace (`useInterfaceOverlayOpen`), and so does a
     // modal the frame built (the phone drawer). Floating panels don't.
     let overlay = overlay_open(layer);

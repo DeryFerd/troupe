@@ -230,7 +230,8 @@ export const RUNE_SHELL_SURFACES: ReadonlySet<string> = new Set([
   'phone.journey-mobile-drawer-and-files-gaps',
   'phone.commit-more',
   'phone.journey-mobile-text-field-zoom',
-  'phone.journey-mobile-terminal-screen-reader-mode'
+  'phone.journey-mobile-terminal-screen-reader-mode',
+  'dialogs.text-context-menu'
 ])
 
 const RUNE_UNIT_BY_AREA: Record<AreaId, string> = {

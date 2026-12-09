@@ -882,9 +882,13 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     state.notes_tick();
     changed |= state.poll_note_jump(tx);
     let focused = tx.focused().map(str::to_owned);
-    changed |= state.chat_rename_blur_tick(focused.as_deref());
-    changed |= state.explorer_name_blur(focused.as_deref());
-    changed |= state.editors.frontmatter_blur(focused.as_deref());
+    // The text field menu holds the keyboard while it is open: an inline rename or create
+    // or a frontmatter draft it opened over is not blurred, as with the workspace rename below.
+    if !ui::overlay::text_menu::is_open() {
+        changed |= state.chat_rename_blur_tick(focused.as_deref());
+        changed |= state.explorer_name_blur(focused.as_deref());
+        changed |= state.editors.frontmatter_blur(focused.as_deref());
+    }
     changed |= state.composer_fold_tick(focused.as_deref(), tx);
     changed |= state.drain_attachments();
     changed |= state.new_project_tick();
@@ -1023,7 +1027,10 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     for due in waits.into_iter().flatten() {
         tx.wake_at(due);
     }
-    changed |= state.workspace.sync_rename_focus(focused.as_deref());
+    // The text field menu holds the keyboard while it is open; the rename it opened over stays.
+    if !ui::overlay::text_menu::is_open() {
+        changed |= state.workspace.sync_rename_focus(focused.as_deref());
+    }
     state.workspace.reveal_active_tabs(tx);
     state.persist_workspace();
     // Last: the route the app moved to this poll, after the store effects wrote theirs.
