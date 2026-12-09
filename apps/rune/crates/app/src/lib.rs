@@ -272,6 +272,7 @@ mod rail_peek_view;
 mod rail_project_drag;
 mod rail_read;
 mod rail_view;
+mod thread_window;
 mod remote_hosts;
 mod remote_policy;
 mod session_effects;
@@ -393,11 +394,16 @@ pub enum Route {
     Snapshots,
     /// The URL named no screen (`*` in the web client's router); holds the path it named.
     NotFound(String),
+    /// One chat in its own window (`#/popout/c/<sessionId>`). No rail, tool strip or tabs.
+    ThreadWindow(String),
 }
 
 impl Route {
     /// The screen a URL hash names, as the web client's hash router reads it.
     pub fn from_hash(hash: &str) -> Route {
+        if let Some(id) = model::thread_window::session_of(hash) {
+            return Route::ThreadWindow(id);
+        }
         match hash.trim_start_matches('#') {
             "" | "/" => Route::Workspace,
             "/snapshots" => Route::Snapshots,
@@ -454,6 +460,10 @@ pub struct State {
     /// The rail or side panel width while its edge is dragged; committed on release.
     pub drag_width: Option<(Edge, f64)>,
     pub chats: Chats,
+    /// The last chat-list read failed, and no list is loaded. A thread window offers Try again.
+    pub(crate) chats_list_error: bool,
+    /// Toast id and session after the browser blocked a pop-up. The action opens a tab.
+    pub(crate) popout_blocked: std::collections::BTreeMap<u64, String>,
     pub shortcuts: shortcuts::State,
     pub toasts: Toasts,
     /// The frame clock (seconds) `poll` last saw: toasts expire on it.
@@ -605,6 +615,8 @@ impl Default for State {
             preview: None,
             drag_width: None,
             chats: Chats::default(),
+            chats_list_error: false,
+            popout_blocked: std::collections::BTreeMap::new(),
             shortcuts: shortcuts::State::new(keys::platform()),
             toasts: Toasts::default(),
             now: 0.0,
