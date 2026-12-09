@@ -257,6 +257,23 @@ impl Sync {
 }
 
 impl State {
+    /// Request ids of permission and consent answers still waiting on the host
+    /// (`noteAnswering`). A resubscribe list must not bring those cards back.
+    pub(crate) fn permission_answers_in_flight(&self) -> std::collections::BTreeSet<String> {
+        self.sync
+            .pending
+            .values()
+            .filter_map(|pending| match pending {
+                Pending::ComuConsent(ticket) | Pending::BrowserConsent(ticket) => ticket.get("requestId").and_then(Value::as_str).map(str::to_owned),
+                Pending::Answer(answer) => match answer.as_ref() {
+                    model::acp::answer::Answer::Permission { pending, .. } => Some(pending.request_id.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .collect()
+    }
+
     /// Question ids whose answer is still on its way (`noteAnswering`).
     pub(crate) fn question_answers_in_flight(&self) -> std::collections::BTreeSet<String> {
         self.sync
@@ -681,6 +698,7 @@ impl State {
             Output::Subscribed(reply) => {
                 self.comu_recovered(&reply.session_id, reply.comu_state.as_ref());
                 self.replay_mcp_installs(&reply.session_id, reply.pending_mcp_installs);
+                self.replay_pending_permissions(&reply.session_id, reply.pending_permissions);
                 self.replay_pending_questions(&reply.session_id, reply.pending_questions);
                 self.replay_pending_elicitations(&reply.session_id, reply.pending_elicitations);
             }
