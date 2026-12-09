@@ -54,6 +54,7 @@ mod canvas_web;
 mod cards_tests;
 mod chat;
 mod chat_changes;
+mod chat_clips;
 mod pending_prompts;
 #[cfg(test)]
 mod pending_prompts_tests;
@@ -793,6 +794,7 @@ fn setup(state: &mut State, wake: Waker) {
     state.whats_new_start();
     ui::overlay::history::install(wake.clone());
     state.chat.images = Some(chat_images::ChatImages::new(wake.clone()));
+    state.chat.clips = std::rc::Rc::new(chat_clips::ChatClips::new(wake.clone()));
     state.agent_icons = ui::agent_icon::AgentIcons::new(wake.clone());
     state.viewers.images = Some(rune::ImageCache::new(wake.clone()));
     let editor_images = editor_images::EditorImages::new(wake.clone());
@@ -936,6 +938,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= state.pump_browsers(tx);
     state.pump_editor_images();
     state.pump_chat_images();
+    changed |= state.chat.clips.playback_tick();
     let next_html_preview = state.pump_html_previews(now);
     let next_terminal_layout = state.terminal_layout_tick();
     let (live_changed, next_live) = state.rail_live_tick(now);
