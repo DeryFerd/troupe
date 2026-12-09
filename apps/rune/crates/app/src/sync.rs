@@ -57,6 +57,9 @@ impl Shared {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Pending {
     ReadLayout,
+    /// The tool strip's `pairing.create`. The generation drops a reply from an
+    /// earlier opening or request.
+    StripPairing(u64),
     ReadActiveProject,
     ReadPrefs,
     ReadShared(Shared),
@@ -699,6 +702,7 @@ impl State {
             return;
         };
         match pending {
+            Pending::StripPairing(generation) => self.strip_pairing_replied(generation, result),
             Pending::ReadLayout => {
                 let outcome = match result {
                     Ok(reply) => stored_value(reply).map(|data| ReadOutcome::Found { data }),
