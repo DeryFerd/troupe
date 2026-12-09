@@ -128,6 +128,7 @@ export const RUNE_SHELL_SURFACES: ReadonlySet<string> = new Set([
   'settings.app-preferences',
   'settings.app-terminal',
   'settings.app-ai-agents',
+  'settings.app-provider',
   'settings.app-troupe-mcp',
   'settings.app-shortcuts',
   'settings.app-about',
