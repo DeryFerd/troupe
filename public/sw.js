@@ -361,3 +361,230 @@ self.addEventListener('fetch', (event) => {
     event.respondWith(networkFirst(request, event))
   }
 })
+
+/** Build a same-origin relative deep link strictly from validated ids. */
+function buildPushDeepLink(hostId, chatId) {
+  let url = `/?host=${encodeURIComponent(hostId)}`
+  if (chatId) {
+    url += `&chat=${encodeURIComponent(chatId)}`
+  }
+  return url
+}
+
+/**
+ * Parse and validate a Web Push payload. Rejects anything other than v===1
+ * with non-empty string ids, and ignores any URL carried in the payload.
+ */
+function parsePushPayload(data) {
+  if (!data) {
+    return null
+  }
+  let payload
+  try {
+    if (typeof data.json === 'function') {
+      payload = data.json()
+    } else if (typeof data.text === 'function') {
+      payload = JSON.parse(data.text())
+    } else {
+      return null
+    }
+  } catch {
+    return null
+  }
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
+    return null
+  }
+  if (payload.v !== 1) {
+    return null
+  }
+  if (typeof payload.eventId !== 'string' || payload.eventId.length === 0) {
+    return null
+  }
+  if (typeof payload.hostId !== 'string' || payload.hostId.length === 0) {
+    return null
+  }
+  if (
+    payload.chatId !== undefined &&
+    payload.chatId !== null &&
+    (typeof payload.chatId !== 'string' || payload.chatId.length === 0)
+  ) {
+    return null
+  }
+  const chatId = typeof payload.chatId === 'string' ? payload.chatId : null
+  const url = buildPushDeepLink(payload.hostId, chatId)
+  const title =
+    typeof payload.title === 'string' && payload.title.length > 0 ? payload.title : 'Troupe'
+  const body = typeof payload.body === 'string' ? payload.body : ''
+  return {
+    eventId: payload.eventId,
+    hostId: payload.hostId,
+    chatId,
+    url,
+    title,
+    body
+  }
+}
+
+/**
+ * Rebuild a safe same-origin relative deep link strictly from validated ids.
+ * Never trusts `data.url` from notification payloads.
+ */
+function resolveClickDeepLink(data) {
+  if (data && typeof data === 'object') {
+    if (typeof data.hostId === 'string' && data.hostId.length > 0) {
+      const chatId =
+        typeof data.chatId === 'string' && data.chatId.length > 0 ? data.chatId : null
+      return {
+        hostId: data.hostId,
+        chatId,
+        url: buildPushDeepLink(data.hostId, chatId)
+      }
+    }
+  }
+  return { hostId: null, chatId: null, url: '/' }
+}
+
+self.addEventListener('push', (event) => {
+  const parsed = parsePushPayload(event.data)
+  if (!parsed) {
+    return
+  }
+  event.waitUntil(
+    (async () => {
+      // Tell open same-origin windows which eventId arrived via push so local
+      // chat notifications can dedupe against it in addition to OS tag matching.
+      if (self.clients && typeof self.clients.matchAll === 'function') {
+        try {
+          const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+          for (const client of list) {
+            try {
+              if (
+                new URL(client.url).origin === self.location.origin &&
+                typeof client.postMessage === 'function'
+              ) {
+                client.postMessage({ type: 'troupe:push-received', eventId: parsed.eventId })
+              }
+            } catch {
+              // Ignore detached clients or unparseable URLs.
+            }
+          }
+        } catch {
+          // Dedupe broadcast is best-effort; still show the notification.
+        }
+      }
+      await self.registration.showNotification(parsed.title, {
+        body: parsed.body,
+        tag: parsed.eventId,
+        data: {
+          hostId: parsed.hostId,
+          chatId: parsed.chatId,
+          url: parsed.url
+        }
+      })
+    })()
+  )
+})
+
+const PUSH_NAVIGATE_ACK_TIMEOUT_MS = 300
+
+/**
+ * Ask an existing window client to handle a push deep link in-place and wait
+ * briefly for an acknowledgement over a MessageChannel. If the tab is still
+ * booting or runs an older bundle without the listener, resolves false so
+ * `notificationclick` falls back to `client.navigate(url)`.
+ */
+function sendPushNavigateWithAck(client, payload) {
+  if (
+    typeof client.postMessage !== 'function' ||
+    typeof MessageChannel !== 'function' ||
+    typeof setTimeout !== 'function'
+  ) {
+    return Promise.resolve(false)
+  }
+  return new Promise((resolve) => {
+    const channel = new MessageChannel()
+    let settled = false
+    const finish = (acked) => {
+      if (settled) return
+      settled = true
+      clearTimeout(timer)
+      channel.port1.onmessage = null
+      try {
+        channel.port1.close()
+      } catch {
+        // Ignore close errors.
+      }
+      resolve(acked)
+    }
+    const timer = setTimeout(() => finish(false), PUSH_NAVIGATE_ACK_TIMEOUT_MS)
+    channel.port1.onmessage = (msgEvent) => {
+      const data = msgEvent && msgEvent.data
+      if (data && data.type === 'troupe:push-navigate-ack') {
+        finish(true)
+      }
+    }
+    try {
+      client.postMessage(payload, [channel.port2])
+    } catch {
+      try {
+        channel.port2.close()
+      } catch {
+        // Ignore close errors.
+      }
+      finish(false)
+    }
+  })
+}
+
+self.addEventListener('notificationclick', (event) => {
+  if (event.notification && typeof event.notification.close === 'function') {
+    event.notification.close()
+  }
+  const target = resolveClickDeepLink(event.notification ? event.notification.data : null)
+  event.waitUntil(
+    (async () => {
+      if (self.clients && typeof self.clients.matchAll === 'function') {
+        const list = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+        const sameOrigin = list.filter((client) => {
+          try {
+            return new URL(client.url).origin === self.location.origin
+          } catch {
+            return false
+          }
+        })
+        const existing =
+          sameOrigin.find((client) => client.focused || client.visibilityState === 'visible') ??
+          sameOrigin[0]
+        if (existing) {
+          if (typeof existing.focus === 'function') {
+            try {
+              await existing.focus()
+            } catch {
+              // Ignore focus failures on detached/backgrounded clients.
+            }
+          }
+          const acked = await sendPushNavigateWithAck(existing, {
+            type: 'troupe:push-navigate',
+            hostId: target.hostId,
+            chatId: target.chatId,
+            url: target.url
+          })
+          if (acked) {
+            return
+          }
+          if (typeof existing.navigate === 'function') {
+            try {
+              await existing.navigate(target.url)
+              return
+            } catch {
+              // Fall through to openWindow if navigate is unsupported or fails.
+            }
+          }
+        }
+      }
+      if (self.clients && typeof self.clients.openWindow === 'function') {
+        await self.clients.openWindow(target.url)
+      }
+    })()
+  )
+})

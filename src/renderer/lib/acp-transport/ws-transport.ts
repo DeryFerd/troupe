@@ -53,6 +53,11 @@ import type {
   DevicesRejectReply,
   DevicesRevokeReply,
   PairingCreateReply,
+  PushConfigReply,
+  PushSubscribePayload,
+  PushSubscribeReply,
+  PushUnsubscribePayload,
+  PushUnsubscribeReply,
   Route
 } from '@shared/types/generated/protocol'
 import type {
@@ -501,6 +506,8 @@ export class WsAcpTransport implements AcpTransport {
   private authenticateRoutePayload?: RouteAuthenticatePayloadFactory
   private readonly connectivityEpoch: ConnectivityEpoch
   private activeSavedHost: SavedHost | null = null
+  private authenticatedHostId: string | null = null
+  private readonly hostIdListeners = new Set<(hostId: string | null) => void>()
   private activeRoute: SavedHost['routes'][number] | null = null
   private readonly routeSwitchPolicy = new RouteSwitchPolicy()
   private standbyProbe: {
@@ -2180,6 +2187,32 @@ export class WsAcpTransport implements AcpTransport {
     return reply.status
   }
 
+  async pushConfig(): Promise<PushConfigReply> {
+    await this.connect()
+    return this.request<PushConfigReply>('push.config', {})
+  }
+
+  async pushSubscribe(payload: PushSubscribePayload): Promise<PushSubscribeReply> {
+    await this.connect()
+    return this.request<PushSubscribeReply>('push.subscribe', payload)
+  }
+
+  async pushUnsubscribe(payload: PushUnsubscribePayload): Promise<PushUnsubscribeReply> {
+    await this.connect()
+    return this.request<PushUnsubscribeReply>('push.unsubscribe', payload)
+  }
+
+  getAuthenticatedHostId(): string | null {
+    return this.authenticatedHostId ?? (this.authed ? (this.activeSavedHost?.id ?? null) : null)
+  }
+
+  onAuthenticatedHostChange(listener: (hostId: string | null) => void): () => void {
+    this.hostIdListeners.add(listener)
+    return () => {
+      this.hostIdListeners.delete(listener)
+    }
+  }
+
   async createPairing(access: DeviceAccess): Promise<PairingCreateReply> {
     return this.request<PairingCreateReply>('pairing.create', { access })
   }
@@ -2278,11 +2311,11 @@ export class WsAcpTransport implements AcpTransport {
       winner.connection.close()
       throw error
     }
-    this.adoptAuthenticatedSocket(winner)
     this.activeSavedHost = host
     this.activeRoute = winner.route
     this.offlineTargetHost = null
     setActiveHostBaseUrl(host.id, winner.route.url)
+    this.adoptAuthenticatedSocket(winner)
     this.noteWinningRoute(host, winner)
     this.startStandbyMonitor()
   }
@@ -2577,6 +2610,7 @@ export class WsAcpTransport implements AcpTransport {
 
     this.finishAuthenticatedHandshake(
       {
+        hostId: winner.hostId,
         historyMode: winner.historyMode,
         runtimePolicy: winner.runtimePolicy
       },
@@ -3688,6 +3722,12 @@ export class WsAcpTransport implements AcpTransport {
     throw new AcpTransportError('closed', 'Host changed; reloading client')
   }
 
+  private emitAuthenticatedHostId(hostId: string | null): void {
+    if (!hostId || this.authenticatedHostId === hostId) return
+    this.authenticatedHostId = hostId
+    for (const listener of this.hostIdListeners) listener(hostId)
+  }
+
   /** Persist a v2 reply's public host identity and addresses; credentials never enter this store. */
   private noteAuthenticatedHost(auth: unknown): void {
     if (!auth || typeof auth !== 'object') return
@@ -3750,6 +3790,8 @@ export class WsAcpTransport implements AcpTransport {
   /** Post-authentication setup shared by the origin socket and an adopted route winner. */
   private finishAuthenticatedHandshake(
     auth: {
+      hostId?: string
+      host?: { id?: unknown }
       device?: { id?: unknown; access?: unknown }
       capabilities?: { write?: unknown }
       historyMode?: HistoryMode
@@ -3759,15 +3801,15 @@ export class WsAcpTransport implements AcpTransport {
     authenticatedWithCredential = adopted
   ): void {
     this.invalidateApprovalPoll()
+    const explicitHostId = typeof auth.hostId === 'string' && auth.hostId ? auth.hostId : null
+    const replyHostId = typeof auth.host?.id === 'string' && auth.host.id ? auth.host.id : null
+    const challengeHostId =
+      typeof this.deviceChallenge?.hostId === 'string' && this.deviceChallenge.hostId
+        ? this.deviceChallenge.hostId
+        : null
+    const resolvedHostId = explicitHostId ?? replyHostId ?? challengeHostId
     if (!adopted && !isTauriContext()) {
-      const host = (auth as { host?: { id?: unknown } }).host
-      const replyHostId = typeof host?.id === 'string' && host.id ? host.id : null
-      const challengeHostId =
-        typeof this.deviceChallenge?.hostId === 'string' && this.deviceChallenge.hostId
-          ? this.deviceChallenge.hostId
-          : null
-      const hostId = replyHostId ?? challengeHostId
-      if (!hostId && getActiveHostId() !== 'local') {
+      if (!resolvedHostId && getActiveHostId() !== 'local') {
         void logFrontendError({
           level: 'warn',
           source: 'WsAcpTransport',
@@ -3776,7 +3818,7 @@ export class WsAcpTransport implements AcpTransport {
         this.dispose()
         throw new AcpTransportError('closed', 'Host identity missing from authentication reply')
       }
-      this.activateHost(hostId ?? 'local')
+      this.activateHost(resolvedHostId ?? 'local')
     }
     if (typeof auth.device?.id === 'string' && auth.device.id.length > 0) {
       this.authenticatedDeviceId = auth.device.id
@@ -3808,6 +3850,7 @@ export class WsAcpTransport implements AcpTransport {
     this.tokenHalted = false
     this.protocolHalted = null
     clearProtocolMismatchLatch()
+    this.emitAuthenticatedHostId(resolvedHostId)
     // Story 10: the socket is OPEN + the token-gate handshake completed.
     // 'connected' fires here ONLY for a fresh (initial or manual)
     // connect — during a reconnect cycle the state stays 'reconnecting'
