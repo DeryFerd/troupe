@@ -485,20 +485,20 @@ fn escape_and_blank_titles_rename_nothing() {
     rt.frame(0.2);
     assert!(!present(&rt, super::RENAME_FIELD));
     assert!(rt.state.phone.chat_rename.is_none());
-    assert!(!rt.state.rename_quick_chat("q1", "   "));
+    assert!(!rt.state.rename_quick_chat("q1", "   ", "Title q1"));
     assert!(
-        !rt.state.rename_quick_chat("q1", "\u{feff}"),
+        !rt.state.rename_quick_chat("q1", "\u{feff}", "Title q1"),
         "String.trim strips U+FEFF, so this title is blank"
     );
-    assert!(!rt.state.rename_quick_chat("q1", "Title q1"));
+    assert!(!rt.state.rename_quick_chat("q1", "Title q1", "Title q1"));
     assert!(calls(&rt, WsRequestType::RenameSession).is_empty());
 }
 
 #[test]
 fn an_older_failed_rename_never_undoes_a_newer_one() {
     let mut s = seeded(&[("q1", None, 1.0)], json!({}));
-    assert!(s.rename_quick_chat("q1", "One"));
-    assert!(s.rename_quick_chat("q1", "Two"));
+    assert!(s.rename_quick_chat("q1", "One", "Title q1"));
+    assert!(s.rename_quick_chat("q1", "Two", "One"));
     s.chat_renamed("q1", 1, "One", Err("refused".into()));
     assert_eq!(s.chats.get("q1").map(|c| c.title.as_str()), Some("Two"));
     s.chat_renamed("q1", 2, "Two", Err("refused".into()));
@@ -512,8 +512,8 @@ fn an_older_failed_rename_never_undoes_a_newer_one() {
 #[test]
 fn an_older_stored_rename_is_what_a_newer_refusal_goes_back_to() {
     let mut s = seeded(&[("q1", None, 1.0)], json!({}));
-    assert!(s.rename_quick_chat("q1", "One"));
-    assert!(s.rename_quick_chat("q1", "Two"));
+    assert!(s.rename_quick_chat("q1", "One", "Title q1"));
+    assert!(s.rename_quick_chat("q1", "Two", "One"));
     s.chat_renamed("q1", 1, "One", Ok(()));
     s.chat_renamed("q1", 2, "Two", Err("refused".into()));
     assert_eq!(
@@ -693,7 +693,7 @@ fn a_rename_and_its_rollback_retitle_the_open_chat_tab() {
         mount_key: None,
     };
     // The tab reads the live session's title first, so the record has to follow the rename.
-    assert!(s.rename_quick_chat("q1", "Plans"));
+    assert!(s.rename_quick_chat("q1", "Plans", "Title q1"));
     assert_eq!(
         crate::chat_view::tab_title(&s, &tab).as_deref(),
         Some("Plans")
@@ -723,4 +723,50 @@ fn drawer_focus(query: &str) -> (bool, bool) {
 fn a_leftover_search_that_hides_the_current_chat_lands_the_drawer_on_close() {
     assert_eq!(drawer_focus("Title c2"), (true, false), "the row is filtered out: Close takes focus");
     assert_eq!(drawer_focus(""), (false, false), "the row is listed: it takes focus, not the search");
+}
+
+#[test]
+fn the_drawer_lists_a_switched_chat_once() {
+    let mut s = seeded(&[("c0", Some("p-a"), 1.0), ("c1", Some("p-a"), 2.0)], json!({}));
+    let mut list = s.chats.list.clone();
+    list.iter_mut().find(|c| c.session_id == "c1").unwrap().continued_from = Some("c0".into());
+    s.chats.replace(list);
+    let mut rt = runtime_with(s, PHONE);
+    open_drawer(&mut rt);
+    assert!(present(&rt, "recent-c1"));
+    assert!(!present(&rt, "recent-c0"), "the switched-from session folds into its continuer");
+}
+
+#[test]
+fn the_drawer_lands_on_a_folded_row_open_on_its_older_session() {
+    let mut s = seeded(&[("c0", Some("p-a"), 1.0), ("c1", Some("p-a"), 2.0)], json!({}));
+    let mut list = s.chats.list.clone();
+    list.iter_mut().find(|c| c.session_id == "c1").unwrap().continued_from = Some("c0".into());
+    s.chats.replace(list);
+    s.open_chat("c0");
+    let mut rt = runtime_with(s, PHONE);
+    tap(&mut rt, "phone-menu");
+    rt.frame(0.3);
+    let focused: Vec<_> = rt.elements().into_iter().filter(|e| e.focused && !e.exiting).map(|e| (e.key, e.label, e.text)).collect();
+    assert!(focused.iter().any(|(_, _, text)| text.as_deref() == Some("Title c1")), "the folded row takes focus: {focused:?}");
+}
+
+#[test]
+fn closing_a_folded_rows_rename_unedited_renames_nothing() {
+    // Quick chat q0 switched to q1: the folded row shows the chain's title, "Title q0".
+    let mut s = seeded(&[("q0", None, 1.0), ("q1", None, 2.0)], json!({}));
+    let mut list = s.chats.list.clone();
+    let q1 = list.iter_mut().find(|c| c.session_id == "q1").unwrap();
+    q1.continued_from = Some("q0".into());
+    q1.title = "Untitled Chat".into();
+    s.chats.replace(list);
+    let mut rt = runtime_with(s, PHONE);
+    open_drawer(&mut rt);
+    assert!(!present(&rt, "recent-q0"), "the phone's Quick chats fold");
+    tap(&mut rt, "actions");
+    tap(&mut rt, "recents-rename");
+    assert_eq!(label(&rt, super::RENAME_FIELD), "Rename Title q0");
+    rt.update(|s, _| s.close(crate::phone::RECENTS));
+    rt.frame(0.2);
+    assert!(calls(&rt, WsRequestType::RenameSession).is_empty(), "the field opened with the row's title");
 }
