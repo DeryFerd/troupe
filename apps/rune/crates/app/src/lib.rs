@@ -170,6 +170,7 @@ mod host_switcher;
 #[cfg(test)]
 mod host_switcher_tests;
 mod host_switcher_view;
+mod host_switcher_writes;
 mod offline_host_view;
 pub use remote_hosts::{WebBaseUrlResolution, resolve_web_launch_route};
 mod first_run;
@@ -253,6 +254,8 @@ mod notify;
 #[cfg(test)]
 mod notify_tests;
 mod offline_chat_cache;
+#[cfg(all(test, not(target_arch = "wasm32")))]
+mod offline_chat_cache_tests;
 mod push;
 mod push_deep_link;
 mod push_move;
