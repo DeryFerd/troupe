@@ -172,6 +172,10 @@ fn screen(s: &State, t: &'static Tokens, cx: &mut Cx<State>, caption: Caption, l
         toaster(s, t, layer);
         return root.child(banded(screen, caption));
     }
+    if let Some(screen) = crate::offline_host_view::offline_screen(s, t, phone, layer) {
+        crate::settings_view::build(s, t, phone, window, caption.titlebar, layer);
+        return root.child(banded(screen, caption));
+    }
     if let Route::NotFound(path) = &s.route {
         crate::consent_host::corner(s, t, phone, window, true, layer);
         return root.child(banded(not_found(t, path), caption));
@@ -196,6 +200,7 @@ fn screen(s: &State, t: &'static Tokens, cx: &mut Cx<State>, caption: Caption, l
     crate::worktrees_view::build(s, t, phone, layer);
     crate::phone::sheets(s, t, window, layer);
     crate::theme_picker::build(s, t, phone, layer);
+    crate::host_switcher_view::build(s, t, phone, layer);
     crate::palette::build(s, t, phone, window, layer);
     crate::chat_view::layer(s, t, phone, layer);
     crate::chat_select::selection_layer(s, t, cx, phone, layer);
