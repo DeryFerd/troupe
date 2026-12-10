@@ -80,7 +80,7 @@ pub const APP: [Entry; 60] = [
             &["push", "notification", "web push", "phone", "locked", "background", "alerts"],
             None,
         ),
-        Runtime::Unported,
+        Runtime::Web,
     ),
     on(
         e(
@@ -90,7 +90,7 @@ pub const APP: [Entry; 60] = [
             &["push", "privacy", "hide", "notification", "content"],
             None,
         ),
-        Runtime::Unported,
+        Runtime::Any,
     ),
     on(
         e(
