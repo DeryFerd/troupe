@@ -98,6 +98,7 @@ const GATED_PREFIXES: &[&str] = &[
     // paths are exempt — see [`is_bundle_path`] (canvas-token authed
     // in the sub-router).
     "/canvas/",
+    "/connect/",
 ];
 
 /// Whether `path` is a gated API route. Pure decision fn (unit-testable).

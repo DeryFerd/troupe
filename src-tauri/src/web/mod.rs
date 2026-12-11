@@ -33,6 +33,7 @@ pub mod chat_reads;
 pub mod command_ledger;
 pub mod comu_api;
 pub mod config;
+pub mod connect_api;
 pub mod connection_runtime;
 pub mod desktop_mode;
 #[cfg(test)]
@@ -581,6 +582,11 @@ pub async fn serve_router(
     let advertised_routes = auth::routes::ListenerRoutes::new(&route_dir, addr);
     ws_relay.set_push_state_dir(route_dir.clone());
     let push_dispatcher = push::lifecycle::PushDispatcherLease::start(&route_dir);
+    let connect_daemon = crate::remote::connect_relay::ConnectDaemonLease::start(
+        &route_dir,
+        addr,
+        Arc::clone(&registry),
+    );
     // A serve start is a new host epoch for the watch hub: a client that sees
     // the epoch change rebuilds its watched state from a fresh full-state frame.
     ws_relay.watches().renew_epoch();
@@ -646,6 +652,7 @@ pub async fn serve_router(
         .inspect_err(|e| error!("ACP web server error: {}", e));
 
         drop(advertised_routes);
+        connect_daemon.stop().await;
         push_dispatcher.stop().await;
         // Also reached when the server errored rather than being stopped.
         socket_shutdown.begin();

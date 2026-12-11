@@ -628,5 +628,21 @@ pub static ROUTES: &[ApiRoute] = &[
         .json::<ServerSetupAnswers>()
         .ipc::<ServerConfigApply>()
         .describe("Standalone `troupe-server` only. Invalid answers come back as `ok: false` with `fieldErrors`. On success the server restarts: reconnect to `host:port` with `webAuthToken`. A host without a token needs a loopback `Origin` header (`403 SERVER_CONFIG_LOCAL_ORIGIN_REQUIRED`). A second apply while a restart is pending answers `409 SERVER_CONFIG_APPLY_IN_PROGRESS`."),
+    // Troupe Connect
+    ApiRoute::get("/connect/status", Tag::Host, "Read the host's Troupe Connect link status")
+        .ipc::<troupe_protocol::ws::ConnectLinkStatus>(),
+    ApiRoute::post("/connect/link", Tag::Host, "Link this host to a Troupe Connect account")
+        .json::<crate::web::connect_api::ConnectLinkHttpRequest>()
+        .ipc::<troupe_protocol::ws::ConnectLinkStatus>(),
+    ApiRoute::post("/connect/settings", Tag::Host, "Update Troupe Connect settings for this host")
+        .json::<crate::remote::connect_service::UpdateConnectSettingsInput>()
+        .ipc::<troupe_protocol::ws::ConnectLinkStatus>(),
+    ApiRoute::post("/connect/unlink", Tag::Host, "Unlink this host from Troupe Connect")
+        .ipc::<troupe_protocol::ws::ConnectLinkStatus>(),
+    ApiRoute::post("/github/repos", Tag::Github, "List GitHub repositories accessible on this host")
+        .ipc::<troupe_protocol::ws::GithubReposReply>(),
+    ApiRoute::post("/projects/ensure-repo", Tag::Projects, "Clone or attach a GitHub repository into the workspace")
+        .json::<troupe_protocol::ws::EnsureGithubRepoRequest>()
+        .ipc::<troupe_protocol::ws::EnsureGithubRepoReply>(),
 ];
 

@@ -317,6 +317,12 @@ pub const WS_COMMAND_CLASSES: &[(&str, CommandClass)] = &[
     ("listeners_set_lan", CommandClass::idempotent()),
     ("listeners_set_tunnel", CommandClass::idempotent()),
     ("listeners_rotate_token", CommandClass::command(Replay::ReceiptOnly)),
+    ("connect.status", CommandClass::read()),
+    ("connect.link", CommandClass::idempotent()),
+    ("connect.unlink", CommandClass::idempotent()),
+    ("connect.settings", CommandClass::idempotent()),
+    ("connect.github_repos", CommandClass::read()),
+    ("projects.ensure_repo", CommandClass::command(Replay::Payload)),
 ];
 
 /// The class of a `/ws` request type; `None` for a type the host does not
@@ -336,7 +342,9 @@ pub fn class_of(request_type: &str) -> Option<(&'static str, CommandClass)> {
 /// The payload fields that identify WHAT a request of this type acts on:
 /// entity names only (dotted paths reach into objects). Never args, env, text,
 /// urls, tokens or any other content, so a fingerprint derives from nothing
-/// secret.
+/// secret. The one url is `projects.ensure_repo`'s `cloneBaseUrl`: it names
+/// which Git host the repository lives on, and a url carrying credentials is
+/// refused before any clone.
 fn identifying_fields(request_type: &str) -> &'static [&'static str] {
     match request_type {
         "create_session" => &["agentId", "cwd", "projectId", "kind"],
@@ -385,6 +393,7 @@ fn identifying_fields(request_type: &str) -> &'static [&'static str] {
             &["request.connectionId", "request.remotePath"]
         }
         "sftp_rename" => &["request.connectionId", "request.oldPath", "request.newPath"],
+        "projects.ensure_repo" => &["repoFullName", "baseBranch", "createWorktree", "cloneBaseUrl"],
         _ => &[],
     }
 }

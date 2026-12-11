@@ -426,6 +426,7 @@ pub fn ws_requirement(request_type: &str) -> Requirement {
         | "devices.revoke"
         | "devices.approve"
         | "devices.reject"
+        | "connect.status"
         | "ping"
         | "subscribe"
         // The watches (projects, chat history, agents, file changes, store

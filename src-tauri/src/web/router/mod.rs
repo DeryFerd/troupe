@@ -58,76 +58,17 @@ use crate::web::ws::{ws_upgrade, AppState, HistoryMode};
 
 use super::assets;
 
+mod desktop_local;
 mod gate;
 pub(crate) mod host_routes;
 pub(crate) mod server_config;
 
+pub use desktop_local::DesktopLocalParts;
 use gate::maybe_gate_api;
 pub(crate) use gate::requires_token;
 use host_routes::{agent_idle_window, health_check, set_agent_idle_window};
 use crate::web::release_notes_api::release_notes;
 use server_config::{server_config_get, server_config_post, server_tunnel_share, server_tunnel_status, server_tunnel_post};
-
-/// The desktop host pieces a local (in-process) relay connection needs: what
-/// `lib.rs` already built for the Tauri app, shared with every carrier.
-pub struct DesktopLocalParts {
-    pub acp: Arc<AcpManager>,
-    pub pty: Arc<PtyManager>,
-    pub relay: Arc<WsRelaySink>,
-    pub registry: Arc<ProjectRegistry>,
-    pub acp_catalog: Option<Arc<AcpCatalogService>>,
-    pub acp_install: Option<Arc<AcpInstallService>>,
-    pub store: Arc<WebStore>,
-    /// Desktop application state dir holding the remote host identity/device registry.
-    pub remote_auth_dir: Option<std::path::PathBuf>,
-}
-
-impl AppState {
-    /// The state behind the desktop's own Tauri `ipc::Channel` carrier.
-    ///
-    /// Unlike the shared-live host (token gate, every write denied because a
-    /// tunnel forwards public traffic from loopback), the caller here is the
-    /// app's own webview across the process boundary: no token gate
-    /// (`web_auth: None`), writes allowed for the loopback peer
-    /// (`shared_live_writes_denied: false`, `allow_remote_writes: false`).
-    /// Never serve this state from a network listener. It owns a fresh
-    /// [`ConnectionRuntime`] so the exit path can drain its connections.
-    #[must_use]
-    pub fn desktop_local(parts: DesktopLocalParts) -> Self {
-        let history_mode = if parts.relay.persistence().is_some() {
-            HistoryMode::Server
-        } else {
-            HistoryMode::LiveOnly
-        };
-        Self {
-            terminal_events: parts.pty.terminal_events(),
-            cwd_tracker: parts.pty.cwd_tracker(),
-            git_tracker: parts.pty.git_tracker(),
-            exit_code_tracker: parts.pty.exit_code_tracker(),
-            acp: parts.acp,
-            pty: parts.pty,
-            relay: parts.relay,
-            registry: parts.registry,
-            history_mode,
-            acp_catalog: parts.acp_catalog,
-            acp_install: parts.acp_install,
-            store: Some(parts.store),
-            allow_remote_writes: false,
-            shared_live_writes_denied: false,
-            pending_oauth_flows: Arc::new(parking_lot::RwLock::new(
-                std::collections::HashMap::new(),
-            )),
-            oauth_base_url: "http://127.0.0.1".to_string(),
-            web_auth: None,
-            // The desktop's in-process channel state never carries the
-            // standalone server's reconfigure context (gh-1105).
-            server_admin: None,
-            connections: parts.remote_auth_dir.map_or_else(ConnectionRuntime::default, |dir| {
-                ConnectionRuntime::default().with_remote_auth_dir(dir)
-            }),
-        }
-    }
-}
 
 /// Build the ACP web-server Axum router (serves the web client + WS + health).
 ///
@@ -453,6 +394,7 @@ pub fn router(
         ))
         // HTML preview: open/update/close are bearer-gated ("/html-preview/");
         // /preview/<token>/* is authorized by the session token in the path.
+        .merge(crate::web::connect_api::connect_router())
         .merge(crate::web::html_preview_api::html_preview_router())
         // Troupe MCP (`/mcp`): its own gate always asks for the access token,
         // even where the API gate is off, and refuses while MCP is off.
@@ -706,6 +648,7 @@ pub fn router_with_static(
     // Canvas routes parity (test/dev variant): the boundary is wired so
     // open's doc-path validation behavior matches production.
     let mut r = r
+        .merge(crate::web::connect_api::connect_router())
         .merge(crate::web::html_preview_api::html_preview_router())
         .merge(crate::web::troupe_mcp::router(
             web_auth.clone(),
