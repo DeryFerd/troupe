@@ -59,6 +59,8 @@ mod canvas_web;
 mod cards_tests;
 mod chat;
 mod chat_changes;
+mod chat_chips;
+mod chat_diagrams;
 mod chat_clips;
 mod pending_prompts;
 #[cfg(test)]

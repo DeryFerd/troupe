@@ -334,6 +334,7 @@ impl State {
         self.chat.previews.borrow_mut().requeue_inflight();
         if self.host.is_some() {
             self.new_project_link_replaced();
+            self.skill_index_host_replaced();
         }
         self.host = Some(host);
         self.reset_host_probe();
@@ -645,6 +646,7 @@ impl State {
         for (tag, result) in fetched {
             match tag {
                 crate::host::Fetch::Skills(root) => self.skills_listed(root, result),
+                crate::host::Fetch::SkillIndex(root) => self.skill_index_read(root, result),
                 crate::host::Fetch::AcpCatalog => self.acp_catalog_fetched(result),
                 crate::host::Fetch::FactoryKey => self.factory_key_fetched(result),
                 crate::host::Fetch::ReleaseNotes => self.whats_new_fetched(result),
