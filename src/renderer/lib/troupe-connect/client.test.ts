@@ -6,6 +6,7 @@ vi.mock('@/lib/log-api', () => ({ logFrontendError }))
 import {
   buildGithubOAuthStartUrl,
   ConnectApiError,
+  consumeConnectSessionFragment,
   DEFAULT_CONNECT_URL,
   loadPersistedConnectSession,
   normalizeConnectServerUrl,
@@ -15,6 +16,26 @@ import {
 } from './client'
 
 const SELF_HOSTED = 'https://connect.example.test'
+
+/** Session storage holding a stale issuer whose writes fail; `removable` lets it be dropped. */
+function staleIssuerStorage(staleIssuer: string, removable: boolean): Storage {
+  const items = new Map<string, string>([['troupe.connect.oauthOrigin.v1', staleIssuer]])
+  return {
+    get length() {
+      return items.size
+    },
+    clear: () => items.clear(),
+    key: () => null,
+    getItem: (key) => items.get(key) ?? null,
+    removeItem: (key) => {
+      if (!removable) throw new DOMException('blocked', 'SecurityError')
+      items.delete(key)
+    },
+    setItem: () => {
+      throw new DOMException('quota', 'QuotaExceededError')
+    }
+  }
+}
 
 function blockedStorage(): Storage {
   return {
@@ -57,6 +78,28 @@ describe('buildGithubOAuthStartUrl', () => {
     const base = normalizeConnectServerUrl(DEFAULT_CONNECT_URL)
     expect(buildGithubOAuthStartUrl(base, 'https://app.example.test/')).toContain(
       '/v1/auth/github/start'
+    )
+  })
+
+  it('drops a stale pending issuer so the default-issuer callback is kept', () => {
+    vi.stubGlobal('sessionStorage', staleIssuerStorage(SELF_HOSTED, true))
+    const base = normalizeConnectServerUrl(DEFAULT_CONNECT_URL)
+    expect(buildGithubOAuthStartUrl(base, 'https://app.example.test/')).toContain(
+      '/v1/auth/github/start'
+    )
+    history.replaceState(
+      null,
+      '',
+      `/#connect_session=tcs_new&connect_url=${encodeURIComponent(base)}`
+    )
+    expect(consumeConnectSessionFragment()?.sessionToken).toBe('tcs_new')
+  })
+
+  it('stops before the redirect when a stale pending issuer cannot be removed', () => {
+    vi.stubGlobal('sessionStorage', staleIssuerStorage(SELF_HOSTED, false))
+    const base = normalizeConnectServerUrl(DEFAULT_CONNECT_URL)
+    expect(() => buildGithubOAuthStartUrl(base, 'https://app.example.test/')).toThrow(
+      ConnectApiError
     )
   })
 
