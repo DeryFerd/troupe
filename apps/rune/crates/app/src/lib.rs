@@ -134,6 +134,8 @@ mod composer_mentions;
 mod composer_mentions_tests;
 mod composer_selector;
 mod composer_selector_rejected;
+#[cfg(test)]
+mod composer_selector_rejected_tests;
 mod composer_selector_setup;
 #[cfg(test)]
 mod composer_selector_tests;
@@ -981,6 +983,7 @@ fn poll(state: &mut State, now: f64, tx: &mut Tx) -> bool {
     changed |= state.run_workspace_requests();
     state.sync_new_chat(tx);
     state.launcher_warm();
+    state.selector_rejected_tick();
     state.link_previews_tick();
     state.project_icons_tick();
     state.mcp_icons_tick();
