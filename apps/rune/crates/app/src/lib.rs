@@ -235,7 +235,10 @@ mod launch;
 #[cfg(test)]
 mod launch_claim_tests;
 #[cfg(test)]
+mod launch_saved_picks_tests;
+#[cfg(test)]
 mod launch_tests;
+mod launcher_saved_picks;
 mod limits;
 #[cfg(test)]
 mod limits_tests;
@@ -313,6 +316,8 @@ mod rail_view;
 mod thread_window;
 mod remote_hosts;
 mod remote_policy;
+#[cfg(test)]
+mod selected_agent_tests;
 mod session_effects;
 mod settings;
 mod settings_about;
