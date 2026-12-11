@@ -287,6 +287,8 @@ export interface SubagentSettingsInput {
 export type EmptySessionDelete = 'deleted' | 'kept' | 'absent'
 
 export interface AcpTransport {
+  /** Generic host `/ws` request bridge used by Troupe Connect and ensure-repo across desktop, LAN, and E2EE relay. */
+  callHostWs?<T>(type: string, payload?: Record<string, unknown>): Promise<T>
   installRegistryBinary(
     request: InstallAcpRegistryBinaryRequest
   ): Promise<InstallAcpRegistryBinaryOutcome>
