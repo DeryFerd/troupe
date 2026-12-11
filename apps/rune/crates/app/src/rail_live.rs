@@ -209,12 +209,27 @@ impl State {
 
     /// The row a menu or sheet acts on: the row its list rendered (React's `entry`), so a
     /// folded list's row reads the chain and an unfolded list's row reads its own session;
-    /// without one, the chat itself.
+    /// without one, the chat itself. A chat gone from the list has none, so its menu closes.
     pub(crate) fn listed_row<'a>(&'a self, session_id: &str, row: Option<&'a Chat>) -> Option<Cow<'a, Chat>> {
-        match row.filter(|r| r.session_id == session_id) {
-            Some(row) => Some(Cow::Borrowed(row)),
-            None => self.chats.get(session_id).map(Cow::Borrowed),
+        let listed = self.chats.get(session_id)?;
+        Some(Cow::Borrowed(row.filter(|r| r.session_id == session_id).unwrap_or(listed)))
+    }
+
+    /// A row menu, delete confirm or Recents sheet whose chat left the list closes, as React
+    /// unmounts it with its entry, so Back never lands on an overlay nobody sees.
+    pub(crate) fn close_gone_chat_overlays(&mut self) -> bool {
+        let mut closed = false;
+        for key in [crate::rail::CHAT_MENU, crate::rail::DELETE_CHAT] {
+            if self.overlays.is_open(key) && self.menu_row().is_none() {
+                self.close(key);
+                closed = true;
+            }
         }
+        if self.overlays.is_open(crate::phone::RECENTS) && self.recents_row().is_none() {
+            self.close(crate::phone::RECENTS);
+            closed = true;
+        }
+        closed
     }
 
     /// The desktop chat menu's (and chat delete confirm's) row.
