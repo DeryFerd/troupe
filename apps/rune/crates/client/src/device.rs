@@ -99,6 +99,12 @@ pub trait DeviceCredentialStore: Send + Sync {
     /// has already committed (used by `BrowserDeviceStore` after `clear_async`).
     fn clear_memory(&self, _host_id: &str) {}
 
+    /// True once, after a save that `try_save` started later failed to commit
+    /// (the browser's IndexedDB write). The caller retries that host's write.
+    fn take_write_failure(&self, _host_id: &str) -> bool {
+        false
+    }
+
     /// Whether records carry a non-extractable platform key rather than PKCS#8.
     fn external_signing(&self) -> bool {
         false
@@ -556,7 +562,8 @@ impl DeviceAuth {
 
     /// Retry a credential write that failed earlier for `host_id`.
     fn flush_unsaved(&self, host_id: &str) {
-        if !self.unsaved().contains(host_id) {
+        let failed_commit = self.inner.store.take_write_failure(host_id);
+        if !failed_commit && !self.unsaved().contains(host_id) {
             return;
         }
         if let Some(record) = self.record(host_id) {
@@ -731,6 +738,17 @@ pub fn generate_device_key() -> Result<DeviceKeyRecord, DeviceAuthError> {
         credential: None,
         device_id: None,
     })
+}
+
+/// Whether an authenticate `payload` enrolls a key the host has not issued a
+/// credential for yet (a pairing code, a Connect grant or the shared token). Only
+/// then must the browser wait for the key's IndexedDB commit: an already-issued
+/// `credential` goes out at once, and a failed write is retried on the next
+/// handshake through `take_write_failure`, as native [`DeviceAuth::persist`] does.
+#[must_use]
+pub fn enrolls_new_key(payload: &Value) -> bool {
+    let has = |key: &str| payload.get(key).and_then(Value::as_str).is_some();
+    !has("credential") && ["pairingCode", "connectGrant", "token"].iter().any(|key| has(key))
 }
 
 /// The byte-exact v2 transcript: digests are SHA-256 of the secret and SPKI
